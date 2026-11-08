@@ -18,7 +18,6 @@ func (h *AuthHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 		api.POST("/login", h.login)
 		api.POST("/refresh", h.refresh)
 		api.POST("/logout", h.logout)
-		api.POST("/logout-all", h.LogoutAll)
 	}
 }
 

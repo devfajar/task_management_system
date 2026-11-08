@@ -20,6 +20,11 @@ type Configs struct {
 	JWTIssuer       string
 	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
+
+	RedisAddr     string
+	RedisPassword string
+	RedisDB       int
+	CacheTTL      time.Duration
 }
 
 func Load(paths ...string) (Configs, error) {
@@ -28,6 +33,8 @@ func Load(paths ...string) (Configs, error) {
 	} else {
 		_ = godotenv.Load(paths...)
 	}
+
+	redisDB, _ := strconv.Atoi(getEnv("REDIS_DB", "0"))
 
 	cfg := Configs{
 		HTTPAddr:        getEnv("HTTP_ADDR", ":8080"),
@@ -38,6 +45,10 @@ func Load(paths ...string) (Configs, error) {
 		JWTIssuer:       getEnv("JWT_ISSUER", "tms"),
 		AccessTokenTTL:  getDur("ACCESS_TOKEN_TTL", "15m"),
 		RefreshTokenTTL: getDur("REFRESH_TOKEN_TTL", "720h"), // 30d
+		RedisAddr:       getEnv("REDIS_ADDR", "localhost:6379"),
+		RedisPassword:   os.Getenv("REDIS_PASSWORD"),
+		RedisDB:         redisDB,
+		CacheTTL:        getDur("CACHE_TTL", "24h"),
 	}
 
 	if cfg.DatabaseURL == "" {

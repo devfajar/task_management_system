@@ -22,10 +22,12 @@ func (h *TaskHandler) RegisterRoutes(v1 *gin.RouterGroup) {
 	api := v1.Group("/tasks")
 	{
 		api.POST("", h.Auth.Require(helper.TasksCreate), h.create)
+		api.GET("/:id", h.get)
 		api.PUT("/:id", h.Auth.Require(helper.TasksUpdate), h.updateFields)
 		api.PATCH("/:id/estimates", h.Auth.Require(helper.TasksUpdate), h.updateEstimates)
 		api.PUT("/:id/move", h.Auth.Require(helper.TasksUpdate), h.move)
 		api.PUT("/:id/reorder", h.Auth.Require(helper.TasksUpdate), h.reorder)
+		api.DELETE("/:id", h.Auth.Require(helper.TasksDelete), h.softDelete)
 	}
 
 	// list tasks by column
@@ -244,4 +246,31 @@ func (h *TaskHandler) listByColumn(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, items)
+}
+
+func (h *TaskHandler) get(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+	task, err := h.UC.GetByID(c, id)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "task not found"})
+		return
+	}
+	c.JSON(http.StatusOK, task)
+}
+
+func (h *TaskHandler) softDelete(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+	if err := h.UC.SoftDelete(c, id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

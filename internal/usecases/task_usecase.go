@@ -19,6 +19,8 @@ type TaskUsecase interface {
 	Reorder(ctx context.Context, taskID uuid.UUID, leftPos *float64, rightPos *float64) error
 	UpdateFields(ctx context.Context, p repository.UpdateTaskFieldsParams) (entities.Task, error)
 	UpdateEstimates(ctx context.Context, id uuid.UUID, orig *int32, remain *int32) (entities.Task, error)
+	GetByID(ctx context.Context, id uuid.UUID) (entities.Task, error)
+	SoftDelete(ctx context.Context, id uuid.UUID) error
 	ListByColumn(ctx context.Context, columnID uuid.UUID, limit, offset int32) ([]entities.Task, error)
 }
 
@@ -62,6 +64,14 @@ func (t *taskUC) UpdateFields(ctx context.Context, p repository.UpdateTaskFields
 
 func (t *taskUC) UpdateEstimates(ctx context.Context, id uuid.UUID, orig *int32, remain *int32) (entities.Task, error) {
 	return t.repo.UpdateEstimates(ctx, id, orig, remain)
+}
+
+func (t *taskUC) GetByID(ctx context.Context, id uuid.UUID) (entities.Task, error) {
+	return t.repo.GetByID(ctx, id)
+}
+
+func (t *taskUC) SoftDelete(ctx context.Context, id uuid.UUID) error {
+	return t.repo.SoftDelete(ctx, id)
 }
 
 func (t *taskUC) ListByColumn(ctx context.Context, columnID uuid.UUID, limit, offset int32) ([]entities.Task, error) {

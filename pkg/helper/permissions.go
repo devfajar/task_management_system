@@ -1,7 +1,7 @@
 package helper
 
 const (
-	UserForceDelete = "user:force_delete"
+	UserForceDelete = "users.force_delete"
 
 	// Projects
 	ProjectsCreate = "projects.create"

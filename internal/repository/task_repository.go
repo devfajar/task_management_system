@@ -42,6 +42,8 @@ type UpdateTaskFieldsParams struct {
 type TaskRepository interface {
 	NextPosition(ctx context.Context, columnID uuid.UUID) (float64, error)
 	CreateInColumn(ctx context.Context, p CreateTaskParams) (entities.Task, error)
+	GetByID(ctx context.Context, id uuid.UUID) (entities.Task, error)
+	SoftDelete(ctx context.Context, id uuid.UUID) error
 	MoveToColumn(ctx context.Context, taskID uuid.UUID, toColumn uuid.UUID, newPos float64) error
 	Reorder(ctx context.Context, taskID uuid.UUID, newPos float64) error
 	UpdateFields(ctx context.Context, p UpdateTaskFieldsParams) (entities.Task, error)
@@ -49,7 +51,10 @@ type TaskRepository interface {
 	ListByColumn(ctx context.Context, columnID uuid.UUID, limit, offset int32) ([]entities.Task, error)
 }
 
-type taskRepo struct{ q *db.Queries }
+type taskRepo struct {
+	pool *pgxpool.Pool
+	q    *db.Queries
+}
 
 func (t *taskRepo) NextPosition(ctx context.Context, columnID uuid.UUID) (float64, error) {
 	return t.q.NextTaskPosition(ctx, columnID)
@@ -172,7 +177,62 @@ func (t *taskRepo) ListByColumn(ctx context.Context, columnID uuid.UUID, limit, 
 	return out, nil
 }
 
-func NewTaskRepository(pool *pgxpool.Pool) TaskRepository { return &taskRepo{q: db.New(pool)} }
+func NewTaskRepository(pool *pgxpool.Pool) TaskRepository {
+	return &taskRepo{pool: pool, q: db.New(pool)}
+}
+
+func (t *taskRepo) GetByID(ctx context.Context, id uuid.UUID) (entities.Task, error) {
+	const query = `
+		SELECT id, project_id, title, description, status, priority, assignee_id, due_date,
+		       board_id, column_id, position, story_points, original_estimate_seconds, remaining_estimate_seconds,
+		       created_at, updated_at
+		FROM tasks
+		WHERE id = $1 AND deleted_at IS NULL
+		LIMIT 1
+	`
+	var (
+		task    entities.Task
+		taskID  uuid.UUID
+		projID  uuid.UUID
+		boardID pgtype.UUID
+		colID   pgtype.UUID
+		assID   pgtype.UUID
+		dueDate pgtype.Timestamptz
+		pos     pgtype.Float8
+		sp      pgtype.Float8
+		origSec pgtype.Int4
+		remSec  pgtype.Int4
+	)
+	err := t.pool.QueryRow(ctx, query, id).Scan(
+		&taskID, &projID, &task.Title, &task.Description, &task.Status, &task.Priority,
+		&assID, &dueDate, &boardID, &colID, &pos, &sp, &origSec, &remSec,
+		&task.CreatedAt, &task.UpdatedAt,
+	)
+	if err != nil {
+		return entities.Task{}, err
+	}
+	task.ID = taskID.String()
+	task.ProjectID = projID.String()
+	task.BoardID = helper.UuidToPtr(boardID)
+	task.ColumnID = helper.UuidToPtr(colID)
+	task.AssigneeID = helper.UuidToPtr(assID)
+	task.DueDate = helper.TimestamptzToPtr(dueDate)
+	task.Position = helper.Float64PtrFromPg(pos)
+	task.StoryPoints = helper.Float64PtrFromPg(sp)
+	if origSec.Valid {
+		task.OriginalEstimateSeconds = origSec.Int32
+	}
+	if remSec.Valid {
+		task.RemainingEstimateSeconds = remSec.Int32
+	}
+	return task, nil
+}
+
+func (t *taskRepo) SoftDelete(ctx context.Context, id uuid.UUID) error {
+	const query = `UPDATE tasks SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL;`
+	_, err := t.pool.Exec(ctx, query, id)
+	return err
+}
 
 // Mapper
 func mapTaskFromCreate(x db.CreateTaskInColumnRow) entities.Task {

@@ -35,6 +35,13 @@ func main() {
 	}
 	defer pool.Close()
 
+	rdb, err := helper.NewRedisClient(cfg.RedisAddr, cfg.RedisPassword, cfg.RedisDB)
+	if err != nil {
+		log.Fatalf("redis: %v", err)
+	}
+	defer rdb.Close()
+	log.Printf("Connected to Redis at %s (cache TTL: %v)", cfg.RedisAddr, cfg.CacheTTL)
+
 	// repos
 	userRepo := repository.NewUserRepository(pool)
 	roleRepo := repository.NewRoleRepository(pool)
@@ -74,6 +81,7 @@ func main() {
 	taskH := &httpdelivery.TaskHandler{UC: taskUC, Auth: middleware.Auth{}}
 
 	r := gin.Default()
+	r.Use(middleware.CORS())
 
 	// root group /api/v1
 	v1 := r.Group("/api/v1")
@@ -91,6 +99,8 @@ func main() {
 			return int(tv), err
 		},
 	}))
+	v1Auth.Use(middleware.CacheMiddleware(rdb, cfg.CacheTTL))
+	v1Auth.Use(middleware.InvalidateCacheMiddleware(rdb))
 
 	// domain routes (protected)
 	userH.RegisterRoutes(v1Auth) // /api/v1/users/*
@@ -103,6 +113,7 @@ func main() {
 	taskH.RegisterRoutes(v1Auth)   // /api/v1/tasks/* & /api/v1/columns/:column_id/tasks
 
 	v1Auth.POST("/auth/logout_all", authH.LogoutAll)
+	v1Auth.POST("/auth/logout-all", authH.LogoutAll)
 
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: r}
 	log.Printf("HTTP listening on %s (mode=%s)", cfg.HTTPAddr, cfg.GinMode)
