@@ -18,6 +18,9 @@ The system is designed with **Clean Architecture** principles, providing a flexi
   - [2. Setup PostgreSQL Database](#2-setup-postgresql-database)
   - [3. Configure Environment](#3-configure-environment)
   - [4. Run the Application](#4-run-the-application)
+    - [Option A: Direct Run (Development)](#option-a-direct-run-development)
+    - [Option B: Build and Run Binary (Production)](#option-b-build-and-run-binary-production)
+    - [Option C: Run with Docker & Docker Compose](#option-c-run-with-docker--docker-compose)
   - [5. Seed Initial Admin User (RBAC Setup)](#5-seed-initial-admin-user-rbac-setup)
 - [Database Migrations](#database-migrations)
 - [Database Query Generation (sqlc)](#database-query-generation-sqlc)
@@ -104,7 +107,7 @@ task_management_system/
 
 | Component | Technology / Library |
 | :--- | :--- |
-| **Language** | [Go (Golang)](https://go.dev/) (1.25+) |
+| **Language** | [Go (Golang)](https://go.dev/) (1.24+) |
 | **HTTP Framework** | [Gin Web Framework](https://github.com/gin-gonic/gin) |
 | **Database** | [PostgreSQL](https://www.postgresql.org/) (v14+) |
 | **Database Driver & Pool** | [pgx/v5](https://github.com/jackc/pgx/v5) (`pgxpool`) |
@@ -121,7 +124,7 @@ task_management_system/
 
 Ensure you have the following installed on your system:
 
-- **Go**: Version `1.22` or higher (Go `1.25` is recommended).
+- **Go**: Version `1.22` or higher (Go `1.24` is recommended).
 - **PostgreSQL**: Version `14` or higher running locally or in Docker.
 - **Redis**: Version `6` or higher running locally or in Docker.
 - **Git**
@@ -226,9 +229,52 @@ You should see logs indicating:
 HTTP listening on :8080 (mode=debug)
 ```
 
+#### Option C: Run with Docker & Docker Compose
+
+You can run the backend along with isolated PostgreSQL and Redis containers using Docker:
+
+##### 1. Using Docker Compose (Recommended)
+
+From the `task_management_system` directory:
+
+```bash
+# Build and start all backend services in detached mode
+docker compose up --build -d
+
+# View real-time logs
+docker compose logs -f backend
+
+# Stop services
+docker compose down
+```
+
+This starts:
+- **`postgres`** on host port `5433` (internal `5432`) with healthcheck.
+- **`redis`** on host port `6380` (internal `6379`) with healthcheck.
+- **`backend`** on port `8080`, waiting for Postgres and Redis to be healthy before executing embedded migrations and booting the HTTP server.
+
+##### 2. Standalone Docker Build
+
+```bash
+# Build the multi-stage Docker image
+docker build -t tms-backend .
+
+# Run container (connecting to host PostgreSQL and Redis)
+docker run --name tms-backend-app \
+  -p 8080:8080 \
+  -e DATABASE_URL="postgres://postgres:postgres@host.docker.internal:5432/task_management_system?sslmode=disable" \
+  -e REDIS_ADDR="host.docker.internal:6379" \
+  -e JWT_SECRET="supersecretkeyshouldbelongandsecure12345_tms" \
+  -e MIGRATE_ON_START="true" \
+  tms-backend
+```
+
 ### 5. Seed Initial Admin User (RBAC Setup)
 
-Because user creation (`POST /api/v1/users`) is protected by JWT and RBAC, seed the initial administrator directly into PostgreSQL:
+> [!TIP]
+> **Automated Seeding**: When `MIGRATE_ON_START=true`, database migration `000011_seed_initial_admin.up.sql` automatically creates the initial administrator user (`admin@example.com` / `password123`) and binds the `admin` role with all 14 RBAC permissions!
+
+If you need to manually inspect or re-seed the administrator directly in PostgreSQL:
 
 ```bash
 psql -h localhost -U postgres -d task_management_system << 'EOF'
@@ -242,16 +288,15 @@ VALUES (
   crypt('password123', gen_salt('bf', 12)),
   true,
   1
-) ON CONFLICT (email) DO UPDATE 
+) ON CONFLICT ((LOWER(email))) DO UPDATE 
 SET password = EXCLUDED.password;
 
 -- 2. Create 'admin' role if not exists
-INSERT INTO roles (id, key, name, description)
+INSERT INTO roles (id, key, name)
 VALUES (
   gen_random_uuid(),
   'admin',
-  'Administrator',
-  'Full administrative access'
+  'Administrator'
 ) ON CONFLICT (key) DO NOTHING;
 
 -- 3. Grant all 14 permissions to 'admin' role

@@ -1,0 +1,10 @@
+.git
+.gitignore
+.env
+.codegraph
+*.log
+bin/
+tmp/
+main
+scratch/
+README.md
